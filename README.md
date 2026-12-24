@@ -13,7 +13,9 @@ A browser-based museum built with Three.js, combining first-person exploration, 
 
 ## My contribution
 
-I worked on the interactive gallery experience, including the 3D environment, artwork presentation, navigation and viewing interactions. When live painting requests through the original API began returning **403 Forbidden**, we replaced the remote image loading with locally bundled paintings, restoring reliable loading without depending on that service.
+**Co-creator & Developer — two-person project**
+
+I co-created and developed this gallery from scratch with one teammate. Together, we built the 3D museum environment, first-person navigation, lighting and interactive artwork presentation. After the live painting API began returning **403 Forbidden**, we replaced remote image loading with locally bundled paintings to restore reliable loading.
 
 ## Run locally
 
