@@ -9,7 +9,7 @@
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { GUI } from 'dat.gui';
-import { constrainMovement, setupXR } from './xr.js?v=4';
+import { constrainMovement, setupXR } from './xr.js?v=5';
 
 // Globale Variablen
 let scene, camera, renderer, controls;
@@ -634,6 +634,7 @@ function buildGlassPedestal() {
 
 // Absperrpfosten mit Samtseil vor der Mona Lisa
 function buildSecurityStanchions() {
+    const barrier = new THREE.Group();
     const postMat = new THREE.MeshStandardMaterial({ color: 0xc8a84e, roughness: 0.3, metalness: 0.7 });
     const ropeMat = new THREE.MeshStandardMaterial({ color: 0x8b1a1a, roughness: 0.7, metalness: 0.05 });
 
@@ -650,7 +651,7 @@ function buildSecurityStanchions() {
         tb.position.y = 1.02; tb.castShadow = true;
         g.add(tb);
         g.position.set(x, 0, z);
-        scene.add(g);
+        barrier.add(g);
     };
 
     makePost(-1.7, -13.2);
@@ -674,7 +675,9 @@ function buildSecurityStanchions() {
     ]);
     const rope = new THREE.Mesh(new THREE.TubeGeometry(curve, 32, 0.02, 8, false), ropeMat);
     rope.castShadow = true;
-    scene.add(rope);
+    barrier.add(rope);
+    scene.add(barrier);
+    obstacleMeshes.push(barrier);
 }
 
 
@@ -1003,11 +1006,6 @@ function animate(time, frame) {
         controls.moveForward(-velocity.z * delta);
         constrainMovement(previousDesktopPosition, pos, obstacles);
         pos.copy(previousDesktopPosition);
-
-        // Nicht hinter die Absperrung bei der Mona Lisa
-        if (pos.x > -2.2 && pos.x < 2.2 && pos.z < -12.5) {
-            pos.z = -12.5;
-        }
     }
     prevTime = now;
 

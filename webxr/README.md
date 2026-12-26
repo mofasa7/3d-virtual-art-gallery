@@ -46,8 +46,8 @@ Das Museum direkt im Meta Quest Browser öffnen und auf dem Startbildschirm **En
 | Einen Schritt machen | Die Position im Museum ändert sich entsprechend |
 | Linken Stick bewegen | In Blickrichtung laufen oder seitlich gehen |
 | Rechten Stick nach links oder rechts bewegen | Sich in 30-Grad-Schritten drehen |
-| Auf einen grünen Bodenpunkt zeigen und den Trigger drücken | Zum gewählten Punkt springen |
-| Auf ein Gemälde oder die Skulptur zeigen und den Trigger drücken | Infotafel öffnen, bei Gemälden direkt unter dem Rahmen |
+| Auf den blauen Bodenpunkt vor einem Gemälde zeigen und den Trigger drücken | Zum gewählten Gemälde springen |
+| Auf ein Gemälde oder die Skulptur zeigen und den Trigger drücken | Eine schwebende Infotafel auf Leseabstand öffnen |
 | Auf **Baseboard LEDs** an der Wand unter dem EXIT-Schild zeigen und den Trigger drücken | Die LED-Streifen an den Fußleisten ein- oder ausschalten |
 | Ins Leere zeigen und den Trigger drücken | Infotafel schließen |
 | Auf die Skulptur zeigen und die seitliche Griff-Taste halten | Skulptur aufnehmen und mit dem Controller bewegen |
@@ -56,7 +56,7 @@ Das Museum direkt im Meta Quest Browser öffnen und auf dem Startbildschirm **En
 Zum Verlassen der VR-Ansicht die immersive Sitzung über das Systemmenü der Brille beenden. Danach erscheint wieder die Browseransicht.
 
 Mit nur einem verbundenen Controller dient dessen Stick zum Laufen.
-Die Bank, die Vitrine und die Eckpflanzen begrenzen die Bewegung mit dem Stick und beim physischen Gehen.
+Die Bank, die Vitrine, die Eckpflanzen und die Absperrung vor der Mona Lisa begrenzen die Bewegung mit dem Stick und beim physischen Gehen. Die beiden Enden der Absperrung bleiben passierbar.
 
 ## Steuerung in AR
 

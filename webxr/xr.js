@@ -42,15 +42,14 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
     sculpture.userData.title = 'Golden Sculpture';
     sculpture.userData.description = 'A rotating gold-colored icosahedron. Its shape is made from twenty triangular faces.';
     const markerMaterial = new THREE.MeshBasicMaterial({ color: 0x6adac4, side: THREE.DoubleSide });
-    const markers = [[0, 8], [-9, 7], [9, 7], [-8, -6], [8, -6], [0, -10], [4.5, 0]]
-        .map(([x, z]) => {
-            const marker = new THREE.Mesh(new THREE.CircleGeometry(0.42, 24), markerMaterial.clone());
-            marker.rotation.x = -Math.PI / 2;
-            marker.position.set(x, 0.025, z);
-            marker.visible = false;
-            museum.add(marker);
-            return marker;
-        });
+    const markerGeometry = new THREE.CircleGeometry(0.42, 24);
+    const markers = paintings.map(() => {
+        const marker = new THREE.Mesh(markerGeometry, markerMaterial.clone());
+        marker.rotation.x = -Math.PI / 2;
+        marker.visible = false;
+        museum.add(marker);
+        return marker;
+    });
     const targets = [...paintings, sculpture, ...markers];
     if (ledSwitch) targets.push(ledSwitch);
 
@@ -157,7 +156,7 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
         controller.updateWorldMatrix(true, false);
         raycaster.ray.origin.setFromMatrixPosition(controller.matrixWorld);
         raycaster.ray.direction.set(0, 0, -1).transformDirection(controller.matrixWorld);
-        return raycaster.intersectObjects(targets, false)[0];
+        return raycaster.intersectObjects(targets, false).find(hit => hit.object.visible);
     }
 
     function selectInVR(controller) {
@@ -186,19 +185,11 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
         }
 
         card.write(target.userData.title, target.userData.description);
-        if (target === sculpture) {
-            viewerRotation.setFromRotationMatrix(viewer.matrixWorld);
-            direction.set(0, 0, -1).applyQuaternion(viewerRotation);
-            card.mesh.position.copy(viewerPosition).addScaledVector(direction, 1.6);
-            card.mesh.position.y -= 0.65;
-            card.mesh.lookAt(viewerPosition);
-        } else {
-            // Use the frame's local front face so the label follows edits to the painting.
-            const belowFrame = (target.geometry.parameters.height + card.mesh.geometry.parameters.height) / 2 + 0.18;
-            card.mesh.position.set(0, -belowFrame, 0.12);
-            target.localToWorld(card.mesh.position);
-            target.getWorldQuaternion(card.mesh.quaternion);
-        }
+        viewerRotation.setFromRotationMatrix(viewer.matrixWorld);
+        direction.set(0, 0, -1).applyQuaternion(viewerRotation);
+        card.mesh.position.copy(viewerPosition).addScaledVector(direction, 1.6);
+        card.mesh.position.y -= 0.65;
+        card.mesh.lookAt(viewerPosition);
         card.mesh.visible = true;
     }
 
@@ -386,7 +377,14 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
                 player.position.set(0, 1.65, 8);
                 player.rotation.y = 0;
                 player.add(camera);
-                for (const marker of markers) marker.visible = true;
+                markers.forEach((marker, index) => {
+                    // The paintings' local +Z axes face into the gallery.
+                    paintings[index].localToWorld(marker.position.set(0, 0, 4.5));
+                    marker.position.y = 0.025;
+                    marker.position.x = THREE.MathUtils.clamp(marker.position.x, -14.5, 14.5);
+                    marker.position.z = THREE.MathUtils.clamp(marker.position.z, -14.5, 14.5);
+                    marker.visible = !overlapsObstacle(marker.position.x, marker.position.z, obstacles);
+                });
             } else {
                 arOverlay.hidden = false;
                 arStatus.textContent = 'Move your device to find a surface.';
