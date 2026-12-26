@@ -80,7 +80,7 @@
             display: none;
         }
 
-        #blocker:not([hidden]) ~ #xr-controls button {
+        #blocker:not([hidden]) ~ #xr-controls {
             display: none;
         }
 
@@ -88,7 +88,10 @@
             text-align: center;
             color: white;
             background: linear-gradient(135deg, rgba(15, 15, 15, 0.88), rgba(30, 25, 20, 0.92));
-            padding: 50px 70px;
+            padding: clamp(1rem, 5vw, 3.125rem) clamp(1rem, 7vw, 4.375rem);
+            max-width: calc(100% - 1.5rem);
+            max-height: calc(100% - 1rem);
+            overflow: auto;
             border-radius: 20px;
             backdrop-filter: blur(16px);
             -webkit-backdrop-filter: blur(16px);
@@ -215,10 +218,6 @@
             font-weight: 700;
         }
 
-        #instructions #launch-xr[hidden] {
-            display: none;
-        }
-
         #instructions #launch-xr button:disabled {
             opacity: 0.55;
             cursor: default;
@@ -276,17 +275,18 @@
         <div id="instructions">
             <h1>Virtual Gallery</h1>
             <p class="subtitle">3D Art Museum Experience</p>
+            <div id="launch-xr">
+                <button id="launch-vr" type="button" aria-describedby="launch-status" disabled>Enter VR</button>
+                <button id="launch-ar" type="button" aria-describedby="launch-status" disabled>Enter AR</button>
+            </div>
+            <p id="launch-status" role="status">Checking WebXR support…</p>
+            <button id="start-desktop" type="button">Explore on Desktop</button>
             <p>
                 <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Move &nbsp;&nbsp;
                 <kbd>Mouse</kbd> Look<br>
                 <kbd>Click</kbd> View Artwork &nbsp;&nbsp;
                 <kbd>ESC</kbd> Exit
             </p>
-            <div id="launch-xr" hidden>
-                <button id="launch-vr" type="button" aria-describedby="xr-status" disabled>Enter VR</button>
-                <button id="launch-ar" type="button" aria-describedby="xr-status" disabled>Enter AR</button>
-            </div>
-            <button id="start-desktop" type="button">Explore on Desktop</button>
         </div>
     </div>
 
@@ -323,6 +323,6 @@
     </div>
 
     <!-- app.js laden -->
-    <script type="module" src="app.js?v=2"></script>
+    <script type="module" src="app.js?v=3"></script>
 </body>
 </html>

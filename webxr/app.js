@@ -8,7 +8,7 @@
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { GUI } from 'dat.gui';
-import { setupXR } from './xr.js?v=2';
+import { setupXR } from './xr.js?v=3';
 
 // Globale Variablen
 let scene, camera, renderer, controls;

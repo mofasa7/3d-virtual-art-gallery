@@ -2,6 +2,8 @@
 
 A browser-based museum built with Three.js, combining first-person exploration, interactive paintings and cinematic camera transitions.
 
+**Meta Quest:** [Open the WebXR museum in Meta Quest Browser](https://mofasa7.github.io/3d-virtual-art-gallery/webxr/) and choose **Enter VR** or **Enter AR**.
+
 ## Features
 
 - Eight paintings with titles, artist information and descriptions.

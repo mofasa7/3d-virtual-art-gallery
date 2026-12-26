@@ -10,7 +10,7 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
     const vrButton = document.getElementById('enter-vr');
     const launchVRButton = document.getElementById('launch-vr');
     const launchARButton = document.getElementById('launch-ar');
-    const launchXR = document.getElementById('launch-xr');
+    const launchStatus = document.getElementById('launch-status');
     const arButton = document.getElementById('enter-ar');
     const status = document.getElementById('xr-status');
     const arOverlay = document.getElementById('ar-overlay');
@@ -343,7 +343,7 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
         if (activeSession || opening) return;
         opening = true;
         updateButtons();
-        status.textContent = mode === VR ? 'Starting immersive VR…' : 'Starting AR…';
+        setStatus(mode === VR ? 'Starting immersive VR…' : 'Starting AR…');
         let session;
 
         try {
@@ -398,7 +398,7 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
             if (activeSession === session && session) await session.end().catch(finishSession);
             const label = mode === VR ? 'immersive VR' : 'AR';
             const detail = error?.message || error?.name;
-            status.textContent = detail ? `Could not start ${label}. ${detail}` : `Could not start ${label}.`;
+            setStatus(detail ? `Could not start ${label}. ${detail}` : `Could not start ${label}.`);
         } finally {
             opening = false;
             updateButtons();
@@ -411,17 +411,26 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
 
     function updateButtons() {
         const busy = opening || Boolean(activeSession);
-        launchXR.hidden = !vrSupported && !arSupported;
         launchVRButton.disabled = vrButton.disabled = busy || !vrSupported;
         launchARButton.disabled = arButton.disabled = busy || !arSupported;
     }
 
+    function setStatus(message) {
+        status.textContent = launchStatus.textContent = message;
+    }
+
     function showSupport() {
-        const instructions = [];
-        if (vrSupported) instructions.push('Enter VR to step inside. Use the left stick to walk and the right stick to turn.');
-        if (arSupported) instructions.push('AR: place the sculpture on a surface. Use the buttons or the right thumbstick to rotate and resize it.');
-        status.textContent = instructions.join(' ') ||
-            'VR and AR are unavailable in this browser window. For VR, open this page directly in Meta Quest Browser.';
+        if (!navigator.xr) {
+            setStatus('WebXR is unavailable in this browser. Open the live HTTPS page directly in Meta Quest Browser.');
+            return;
+        }
+        if (!vrSupported && !arSupported) {
+            setStatus('This browser reports that immersive VR and AR are unavailable. Open the live page directly in Meta Quest Browser.');
+            return;
+        }
+        const vr = vrSupported ? 'VR: left stick to walk, right stick to turn.' : 'Immersive VR is unavailable in this browser.';
+        const ar = arSupported ? 'AR: place the sculpture in your space.' : 'Immersive AR is unavailable in this browser.';
+        setStatus(`${vr} ${ar}`);
     }
 
     async function checkSupport() {
