@@ -8,6 +8,9 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
     xr.enabled = true;
 
     const vrButton = document.getElementById('enter-vr');
+    const launchVRButton = document.getElementById('launch-vr');
+    const launchARButton = document.getElementById('launch-ar');
+    const launchXR = document.getElementById('launch-xr');
     const arButton = document.getElementById('enter-ar');
     const status = document.getElementById('xr-status');
     const arOverlay = document.getElementById('ar-overlay');
@@ -18,8 +21,14 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
     let activeSession = null;
     let activeMode = null;
     let hitSource = null;
+    let arReferenceSpace = null;
+    let useFreeSpacePlacement = false;
+    let freeSpacePlacementReady = false;
+    const placementMatrix = new THREE.Matrix4();
     let holdingController = null;
     let previousARTime = 0;
+    let previousVRTime = null;
+    let turnReady = true;
     const sculptureHome = sculpture.parent;
     const sculpturePosition = new THREE.Vector3();
     const sculptureRotation = new THREE.Quaternion();
@@ -50,6 +59,10 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
     const direction = new THREE.Vector3();
     const viewerPosition = new THREE.Vector3();
     const viewerRotation = new THREE.Quaternion();
+    const forward = new THREE.Vector3();
+    const step = new THREE.Vector3();
+    const headOffset = new THREE.Vector3();
+    const up = new THREE.Vector3(0, 1, 0);
     const hoverColors = new Map();
     const controllers = [0, 1].map(index => {
         const controller = xr.getController(index);
@@ -182,7 +195,55 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
         hoverColors.clear();
     }
 
-    function drawVR() {
+    function moveInVR(frame, time) {
+        const referenceSpace = xr.getReferenceSpace();
+        const pose = referenceSpace && frame?.getViewerPose(referenceSpace);
+        if (!pose || !Number.isFinite(time)) return;
+        const delta = previousVRTime === null ? 0 : Math.min(Math.max((time - previousVRTime) / 1000, 0), 0.05);
+        previousVRTime = time;
+
+        const { position, orientation } = pose.transform;
+        headOffset.set(position.x, 0, position.z).applyAxisAngle(up, player.rotation.y);
+        viewerPosition.copy(player.position).add(headOffset);
+
+        const sources = Array.from(activeSession.inputSources);
+        const left = readThumbstick(sources.find(source => source.handedness === 'left'));
+        const right = readThumbstick(sources.find(source => source.handedness === 'right'));
+        const stick = left ?? right;
+
+        // Keep the head in place when turning the rig.
+        if (!right || Math.abs(right.x) < 0.3) turnReady = true;
+        if (left && right && turnReady && Math.abs(right.x) > 0.65) {
+            const turn = -Math.sign(right.x) * Math.PI / 6;
+            player.rotation.y += turn;
+            headOffset.applyAxisAngle(up, turn);
+            player.position.x = viewerPosition.x - headOffset.x;
+            player.position.z = viewerPosition.z - headOffset.z;
+            turnReady = false;
+        }
+
+        if (!stick) return;
+        const magnitude = Math.hypot(stick.x, stick.y);
+        if (magnitude <= 0.2) return;
+
+        viewerRotation.set(orientation.x, orientation.y, orientation.z, orientation.w);
+        forward.set(0, 0, -1).applyQuaternion(viewerRotation);
+        forward.y = 0;
+        if (forward.lengthSq() < 0.0001) {
+            // Use the headset's right axis to recover horizontal heading when looking straight up or down.
+            forward.set(1, 0, 0).applyQuaternion(viewerRotation).cross(up).negate();
+            forward.y = 0;
+        }
+        forward.normalize().applyAxisAngle(up, player.rotation.y);
+        const speed = 2 * (Math.min(magnitude, 1) - 0.2) / (0.8 * magnitude);
+        step.set(-forward.z, 0, forward.x).multiplyScalar(stick.x)
+            .addScaledVector(forward, -stick.y).multiplyScalar(speed * delta);
+        player.position.x = THREE.MathUtils.clamp(viewerPosition.x + step.x, -14.5, 14.5) - headOffset.x;
+        player.position.z = THREE.MathUtils.clamp(viewerPosition.z + step.z, -14.5, 14.5) - headOffset.z;
+    }
+
+    function drawVR(frame, time) {
+        moveInVR(frame, time);
         clearHover();
         for (const { controller, beam } of controllers) {
             if (!controller.visible) continue;
@@ -221,26 +282,47 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
             reticle.matrix.fromArray(pose.transform.matrix);
             reticle.matrixWorldNeedsUpdate = true;
         }
-        const message = pose ? 'Tap to place the sculpture.' : 'Move your device to find a surface.';
+        const viewer = useFreeSpacePlacement && referenceSpace && frame?.getViewerPose(referenceSpace);
+        freeSpacePlacementReady = Boolean(viewer);
+        if (viewer) {
+            const { position, orientation } = viewer.transform;
+            viewerRotation.set(orientation.x, orientation.y, orientation.z, orientation.w);
+            direction.set(0, 0, -1.5).applyQuaternion(viewerRotation);
+            placementMatrix.makeTranslation(position.x + direction.x, position.y + direction.y - 0.23, position.z + direction.z);
+        }
+        const message = freeSpacePlacementReady
+            ? 'Use the trigger or tap to place the sculpture in front of you.'
+            : pose ? 'Use the trigger or tap to place the sculpture.' : 'Move your device to find a surface.';
         if (arStatus.textContent !== message) arStatus.textContent = message;
         document.getElementById('ar-adjustments').hidden = !placedSculpture.visible;
         renderer.render(arScene, camera);
     }
 
     function placeSculpture() {
-        if (!reticle.visible) return;
+        if (!reticle.visible && !freeSpacePlacementReady) return;
         // Beim Tippen übernehmen wir die aktuelle Position des Rings.
-        placedSculpture.matrix.copy(reticle.matrix);
+        placedSculpture.matrix.copy(reticle.visible ? reticle.matrix : placementMatrix);
         placedSculpture.matrixWorldNeedsUpdate = true;
         placedSculpture.visible = true;
+    }
+
+    function keepARPlacement(event) {
+        if (event.transform) {
+            xr.setReferenceSpace(xr.getReferenceSpace().getOffsetReferenceSpace(event.transform));
+        }
     }
 
     function finishSession() {
         releaseSculpture(holdingController);
         hitSource?.cancel();
         hitSource = null;
+        arReferenceSpace?.removeEventListener('reset', keepARPlacement);
+        arReferenceSpace = null;
+        useFreeSpacePlacement = freeSpacePlacementReady = false;
         activeSession = null;
         activeMode = null;
+        previousVRTime = null;
+        turnReady = true;
         clearHover();
         // Zurück an die Stelle, an der der Desktop-Modus verlassen wurde.
         museum.add(camera);
@@ -253,23 +335,24 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
         arSculpture.scale.setScalar(1);
         arSculpture.position.y = 0.23;
         document.getElementById('ar-adjustments').hidden = true;
-        vrButton.disabled = !vrSupported;
-        arButton.disabled = !arSupported;
+        updateButtons();
         showSupport();
     }
 
     async function enter(mode) {
         if (activeSession || opening) return;
         opening = true;
-        vrButton.disabled = arButton.disabled = true;
-        status.textContent = 'Starting XR…';
+        updateButtons();
+        status.textContent = mode === VR ? 'Starting immersive VR…' : 'Starting AR…';
         let session;
 
         try {
-            const options = mode === VR
-                ? { requiredFeatures: ['local-floor'] }
-                : { requiredFeatures: ['hit-test'], optionalFeatures: ['dom-overlay'], domOverlay: { root: arOverlay } };
-            session = await navigator.xr.requestSession(mode, options);
+            session = mode === VR
+                ? await navigator.xr.requestSession(VR)
+                : await navigator.xr.requestSession(AR, {
+                    optionalFeatures: ['hit-test', 'dom-overlay'],
+                    domOverlay: { root: arOverlay }
+                });
             activeSession = session;
             activeMode = mode;
             desktopPosition.copy(camera.position);
@@ -280,7 +363,9 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
             camera.quaternion.identity();
 
             if (mode === VR) {
-                player.position.set(0, 0, 8);
+                // The local tracking space starts at the headset. Place it at eye height in the gallery.
+                player.position.set(0, 1.65, 8);
+                player.rotation.y = 0;
                 player.add(camera);
                 for (const marker of markers) marker.visible = true;
             } else {
@@ -288,23 +373,35 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
                 arStatus.textContent = 'Move your device to find a surface.';
                 session.addEventListener('select', placeSculpture);
             }
-            xr.setReferenceSpaceType(mode === VR ? 'local-floor' : 'local');
+            xr.setReferenceSpaceType('local');
             await xr.setSession(session);
 
-            if (mode === AR) {
-                const viewerSpace = await session.requestReferenceSpace('viewer');
-                const source = await session.requestHitTestSource({ space: viewerSpace, entityTypes: ['plane'] });
-                if (activeSession === session) hitSource = source;
-                else source.cancel();
+            if (mode === AR && activeSession === session) {
+                arReferenceSpace = xr.getReferenceSpace();
+                arReferenceSpace.addEventListener('reset', keepARPlacement);
+                let source = null;
+                try {
+                    const viewerSpace = await session.requestReferenceSpace('viewer');
+                    source = await session.requestHitTestSource({ space: viewerSpace, entityTypes: ['plane'] });
+                } catch {
+                    // Passthrough works without hit testing. Offer placement relative to the viewer.
+                }
+                if (activeSession === session) {
+                    hitSource = source;
+                    useFreeSpacePlacement = !source;
+                } else {
+                    source?.cancel();
+                }
             }
         } catch (error) {
             console.warn('Could not start XR:', error);
             if (activeSession === session && session) await session.end().catch(finishSession);
-            vrButton.disabled = !vrSupported;
-            arButton.disabled = !arSupported;
-            status.textContent = 'Could not start this XR mode. Try again on a compatible device.';
+            const label = mode === VR ? 'immersive VR' : 'AR';
+            const detail = error?.message || error?.name;
+            status.textContent = detail ? `Could not start ${label}. ${detail}` : `Could not start ${label}.`;
         } finally {
             opening = false;
+            updateButtons();
         }
     }
 
@@ -312,12 +409,19 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
     let arSupported = false;
     let opening = false;
 
+    function updateButtons() {
+        const busy = opening || Boolean(activeSession);
+        launchXR.hidden = !vrSupported && !arSupported;
+        launchVRButton.disabled = vrButton.disabled = busy || !vrSupported;
+        launchARButton.disabled = arButton.disabled = busy || !arSupported;
+    }
+
     function showSupport() {
         const instructions = [];
-        if (vrSupported) instructions.push('VR: trigger to select or teleport. Point at the sculpture and hold the grip button to pick it up.');
+        if (vrSupported) instructions.push('Enter VR to step inside. Use the left stick to walk and the right stick to turn.');
         if (arSupported) instructions.push('AR: place the sculpture on a surface. Use the buttons or the right thumbstick to rotate and resize it.');
         status.textContent = instructions.join(' ') ||
-            'VR and AR are unavailable on this device. You can still explore with the mouse and keyboard.';
+            'VR and AR are unavailable in this browser window. For VR, open this page directly in Meta Quest Browser.';
     }
 
     async function checkSupport() {
@@ -327,23 +431,31 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
                 navigator.xr.isSessionSupported(AR).catch(() => false)
             ]);
         }
-        vrButton.disabled = !vrSupported;
-        arButton.disabled = !arSupported;
+        updateButtons();
         showSupport();
     }
 
     vrButton.addEventListener('click', () => enter(VR));
+    launchVRButton.addEventListener('click', () => enter(VR));
     arButton.addEventListener('click', () => enter(AR));
+    launchARButton.addEventListener('click', () => enter(AR));
     exitAR.addEventListener('beforexrselect', event => event.preventDefault());
     exitAR.addEventListener('click', () => activeSession?.end());
     checkSupport();
 
     return {
-        render(frame) {
+        render(frame, time) {
             if (activeMode === AR) drawAR(frame);
-            else drawVR();
+            else if (activeMode === VR) drawVR(frame, time);
         }
     };
+}
+
+function readThumbstick(source) {
+    const axes = source?.gamepad?.axes;
+    if (!axes || axes.length < 2) return null;
+    const offset = axes.length >= 4 ? 2 : 0;
+    return { x: axes[offset], y: axes[offset + 1] };
 }
 
 function createInfoCard() {

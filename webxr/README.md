@@ -14,11 +14,11 @@ Im Browser [localhost:8000](http://localhost:8000) öffnen. Für die Bibliotheke
 
 Alternativ den Projektordner in Visual Studio Code öffnen. Mit der Erweiterung **Live Server** von Ritwick Dey auf `index.html` rechtsklicken und **Open with Live Server** wählen. Den Editor während der Nutzung geöffnet lassen.
 
-Für VR oder AR die Seite über HTTPS bereitstellen und die Adresse im Browser der Quest oder des Mobilgeräts öffnen. Der Browser muss WebXR unterstützen. Für AR muss auch die Erkennung von Flächen per WebXR-Hit-Test verfügbar sein.
+Für VR oder AR die Seite über HTTPS bereitstellen und die Adresse im Browser der Quest oder des Mobilgeräts öffnen. Der Browser muss den jeweiligen immersiven WebXR-Modus unterstützen. In AR ermöglicht WebXR-Hit-Test die Platzierung auf erkannten Flächen.
 
 ## Steuerung am Computer
 
-In den Startbildschirm klicken, um den Rundgang zu beginnen. Die große Anleitung erscheint nur beim ersten Einstieg nach dem Laden der Seite.
+Auf dem Startbildschirm **Explore on Desktop** wählen, um den Rundgang zu beginnen. Die große Anleitung erscheint nur beim ersten Einstieg nach dem Laden der Seite.
 
 | Eingabe | Funktion |
 | --- | --- |
@@ -38,11 +38,14 @@ Zum Verschieben zuerst **Esc** drücken. Im Panel **Object Placement (Setup)** r
 
 ## Steuerung in VR
 
-Das Museum im Browser der Brille öffnen und **Enter VR** wählen.
+Das Museum direkt im Meta Quest Browser öffnen und auf dem Startbildschirm **Enter VR** wählen. Eine Abfrage der Brille zum Start der immersiven Sitzung bestätigen.
 
 | Eingabe | Funktion |
 | --- | --- |
 | Kopf bewegen | Im Museum umsehen |
+| Einen Schritt machen | Die Position im Museum ändert sich entsprechend |
+| Linken Stick bewegen | In Blickrichtung laufen oder seitlich gehen |
+| Rechten Stick nach links oder rechts bewegen | Sich in 30-Grad-Schritten drehen |
 | Auf einen grünen Bodenpunkt zeigen und den Trigger drücken | Zum gewählten Punkt springen |
 | Auf ein Gemälde oder die Skulptur zeigen und den Trigger drücken | Infotafel im Raum öffnen |
 | Ins Leere zeigen und den Trigger drücken | Infotafel schließen |
@@ -51,9 +54,13 @@ Das Museum im Browser der Brille öffnen und **Enter VR** wählen.
 
 Zum Verlassen der VR-Ansicht die immersive Sitzung über das Systemmenü der Brille beenden. Danach erscheint wieder die Browseransicht.
 
+Mit nur einem verbundenen Controller dient dessen Stick zum Laufen.
+
 ## Steuerung in AR
 
 **Enter AR** wählen und das Gerät oder den Blick auf einen Tisch oder den Boden richten. Sobald der grüne Ring erscheint, auf dem Mobilgerät tippen oder in der Brille den Trigger drücken. Die Skulptur wird an dieser Stelle platziert. Für eine neue Position den Ring auf eine andere Stelle richten und erneut auswählen.
+
+Wenn das Gerät keine Flächenerkennung unterstützt, platziert derselbe Trigger oder Tipp die Skulptur vor dem Blick.
 
 | Eingabe | Funktion |
 | --- | --- |

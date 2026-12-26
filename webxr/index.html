@@ -76,10 +76,17 @@
             pointer-events: none; /* Klicks sollen durch den Hintergrund durchgehen */
         }
 
+        #blocker[hidden] {
+            display: none;
+        }
+
+        #blocker:not([hidden]) ~ #xr-controls button {
+            display: none;
+        }
+
         #instructions {
             text-align: center;
             color: white;
-            cursor: pointer;
             background: linear-gradient(135deg, rgba(15, 15, 15, 0.88), rgba(30, 25, 20, 0.92));
             padding: 50px 70px;
             border-radius: 20px;
@@ -127,14 +134,6 @@
             color: #ccc;
             font-family: 'Segoe UI', monospace;
             margin: 0 2px;
-        }
-
-        #instructions .enter-hint {
-            margin-top: 24px;
-            font-size: 0.7rem;
-            color: #555;
-            letter-spacing: 2px;
-            text-transform: uppercase;
         }
 
         @keyframes fadeInUp {
@@ -198,7 +197,7 @@
             color: white;
         }
 
-        #xr-controls button, #ar-overlay button {
+        #instructions button, #xr-controls button, #ar-overlay button {
             margin: 0.25rem;
             padding: 0.65rem 1rem;
             border: 1px solid #fff;
@@ -207,6 +206,22 @@
             color: white;
             font: inherit;
             cursor: pointer;
+        }
+
+        #instructions #launch-vr {
+            background: #d7f3e8;
+            border-color: #d7f3e8;
+            color: #172620;
+            font-weight: 700;
+        }
+
+        #instructions #launch-xr[hidden] {
+            display: none;
+        }
+
+        #instructions #launch-xr button:disabled {
+            opacity: 0.55;
+            cursor: default;
         }
 
         #resume-exploring {
@@ -267,7 +282,11 @@
                 <kbd>Click</kbd> View Artwork &nbsp;&nbsp;
                 <kbd>ESC</kbd> Exit
             </p>
-            <p class="enter-hint">Click anywhere to enter</p>
+            <div id="launch-xr" hidden>
+                <button id="launch-vr" type="button" aria-describedby="xr-status" disabled>Enter VR</button>
+                <button id="launch-ar" type="button" aria-describedby="xr-status" disabled>Enter AR</button>
+            </div>
+            <button id="start-desktop" type="button">Explore on Desktop</button>
         </div>
     </div>
 

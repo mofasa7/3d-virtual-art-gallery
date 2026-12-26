@@ -61,7 +61,7 @@ function init() {
     const resumeButton = document.getElementById('resume-exploring');
     let hasEntered = false;
 
-    instructions.addEventListener('click', () => {
+    document.getElementById('start-desktop').addEventListener('click', () => {
         controls.lock();
     });
     resumeButton.addEventListener('click', () => controls.lock());
@@ -70,7 +70,7 @@ function init() {
         cinematicMode = false;
         resumeButton.hidden = true;
         instructions.style.display = 'none';
-        blocker.style.display = 'none';
+        blocker.hidden = true;
     });
     controls.addEventListener('unlock', () => {
         // Nach Esc bleibt der Raum sichtbar, damit man die Bilder verschieben kann.
@@ -81,11 +81,12 @@ function init() {
         hoverLabelEl.classList.remove('visible');
     });
     renderer.xr.addEventListener('sessionstart', () => {
-        blocker.style.display = 'none';
+        blocker.hidden = true;
         resumeButton.hidden = true;
     });
     renderer.xr.addEventListener('sessionend', () => {
-        blocker.style.display = hasEntered ? 'none' : 'flex';
+        onWindowResize();
+        blocker.hidden = hasEntered;
         resumeButton.hidden = !hasEntered;
     });
     scene.add(controls.getObject());
@@ -865,6 +866,7 @@ function onMouseClick(event) {
 
 // Fenstergroesse aendert sich -> Kamera und Renderer anpassen
 function onWindowResize() {
+    if (renderer.xr.isPresenting) return;
     camera.aspect = innerWidth / innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(innerWidth, innerHeight);
@@ -881,7 +883,7 @@ function resetDesktopControls() {
 }
 
 // Dieselbe Schleife zeichnet das Museum am PC und in der Brille.
-function animate(_time, frame) {
+function animate(time, frame) {
     // Skulptur drehen und leicht schweben lassen
     if (floatingSculpture && !floatingSculpture.userData.held) {
         const t = performance.now() * 0.001;
@@ -891,7 +893,7 @@ function animate(_time, frame) {
     }
 
     if (renderer.xr.isPresenting) {
-        galleryXR.render(frame);
+        galleryXR.render(frame, time);
         prevTime = performance.now();
         return;
     }
@@ -903,9 +905,9 @@ function animate(_time, frame) {
     }
 
     // Bewegung berechnen
-    const time = performance.now();
+    const now = performance.now();
     if (controls.isLocked === true) {
-        const delta = (time - prevTime) / 1000;
+        const delta = (now - prevTime) / 1000;
 
         // Reibung damit man nicht ewig gleitet
         velocity.x -= velocity.x * 10.0 * delta;
@@ -946,7 +948,7 @@ function animate(_time, frame) {
             pos.z = -12.5;
         }
     }
-    prevTime = time;
+    prevTime = now;
 
     // Hover-Erkennung: Fadenkreuz aendert sich wenn man auf ein Bild schaut
     if (controls.isLocked) {
