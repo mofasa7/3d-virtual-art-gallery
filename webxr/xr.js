@@ -3,7 +3,8 @@ import * as THREE from 'three';
 const VR = 'immersive-vr';
 const AR = 'immersive-ar';
 
-export function setupXR(renderer, museum, camera, paintings, sculpture, resetDesktopControls) {
+export function setupXR(renderer, museum, camera, paintings, sculpture, resetDesktopControls,
+    { obstacles = [], ledSwitch = null } = {}) {
     const xr = renderer.xr;
     xr.enabled = true;
 
@@ -28,6 +29,7 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
     let holdingController = null;
     let previousARTime = 0;
     let previousVRTime = null;
+    let hasSafeViewerPosition = false;
     let turnReady = true;
     const sculptureHome = sculpture.parent;
     const sculpturePosition = new THREE.Vector3();
@@ -50,6 +52,7 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
             return marker;
         });
     const targets = [...paintings, sculpture, ...markers];
+    if (ledSwitch) targets.push(ledSwitch);
 
     const card = createInfoCard();
     museum.add(card.mesh);
@@ -62,6 +65,8 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
     const forward = new THREE.Vector3();
     const step = new THREE.Vector3();
     const headOffset = new THREE.Vector3();
+    const safeViewerPosition = new THREE.Vector3();
+    const desiredViewerPosition = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);
     const hoverColors = new Map();
     const controllers = [0, 1].map(index => {
@@ -81,8 +86,9 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
 
     // In AR zeichnen wir nur die Skulptur und den Ring über dem Kamerabild.
     const arScene = new THREE.Scene();
-    arScene.add(new THREE.HemisphereLight(0xffffff, 0x888888, 2));
-    const arLight = new THREE.DirectionalLight(0xffffff, 2);
+    const arIntensity = renderer.useLegacyLights === false ? 2 * Math.PI : 2;
+    arScene.add(new THREE.HemisphereLight(0xffffff, 0x888888, arIntensity));
+    const arLight = new THREE.DirectionalLight(0xffffff, arIntensity);
     arLight.position.set(1, 3, 2);
     arScene.add(arLight);
 
@@ -163,28 +169,36 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
         }
 
         const target = hit.object;
+        if (target === ledSwitch) {
+            ledSwitch.userData.toggle();
+            card.mesh.visible = false;
+            return;
+        }
         const viewer = xr.getCamera();
         viewerPosition.setFromMatrixPosition(viewer.matrixWorld);
         if (markers.includes(target)) {
             // Ein echter Schritt in der Brille soll den Landepunkt nicht verschieben.
             player.position.x += target.position.x - viewerPosition.x;
             player.position.z += target.position.z - viewerPosition.z;
+            hasSafeViewerPosition = false;
             card.mesh.visible = false;
             return;
         }
 
-        viewerRotation.setFromRotationMatrix(viewer.matrixWorld);
-        direction.set(0, 0, -1).applyQuaternion(viewerRotation);
-        if (Math.abs(direction.y) > 0.85) {
-            controller.getWorldDirection(direction).negate();
-        }
-        direction.y = 0;
-        if (direction.lengthSq() < 0.01) direction.set(0, 0, -1);
-        direction.normalize();
-
         card.write(target.userData.title, target.userData.description);
-        card.mesh.position.copy(viewerPosition).addScaledVector(direction, 1.65);
-        card.mesh.lookAt(viewerPosition);
+        if (target === sculpture) {
+            viewerRotation.setFromRotationMatrix(viewer.matrixWorld);
+            direction.set(0, 0, -1).applyQuaternion(viewerRotation);
+            card.mesh.position.copy(viewerPosition).addScaledVector(direction, 1.6);
+            card.mesh.position.y -= 0.65;
+            card.mesh.lookAt(viewerPosition);
+        } else {
+            // Use the frame's local front face so the label follows edits to the painting.
+            const belowFrame = (target.geometry.parameters.height + card.mesh.geometry.parameters.height) / 2 + 0.18;
+            card.mesh.position.set(0, -belowFrame, 0.12);
+            target.localToWorld(card.mesh.position);
+            target.getWorldQuaternion(card.mesh.quaternion);
+        }
         card.mesh.visible = true;
     }
 
@@ -222,24 +236,28 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
             turnReady = false;
         }
 
-        if (!stick) return;
-        const magnitude = Math.hypot(stick.x, stick.y);
-        if (magnitude <= 0.2) return;
-
-        viewerRotation.set(orientation.x, orientation.y, orientation.z, orientation.w);
-        forward.set(0, 0, -1).applyQuaternion(viewerRotation);
-        forward.y = 0;
-        if (forward.lengthSq() < 0.0001) {
-            // Use the headset's right axis to recover horizontal heading when looking straight up or down.
-            forward.set(1, 0, 0).applyQuaternion(viewerRotation).cross(up).negate();
+        desiredViewerPosition.copy(viewerPosition);
+        const magnitude = stick ? Math.hypot(stick.x, stick.y) : 0;
+        if (magnitude > 0.2) {
+            viewerRotation.set(orientation.x, orientation.y, orientation.z, orientation.w);
+            forward.set(0, 0, -1).applyQuaternion(viewerRotation);
             forward.y = 0;
+            if (forward.lengthSq() < 0.0001) {
+                // Use the headset's right axis when looking straight up or down.
+                forward.set(1, 0, 0).applyQuaternion(viewerRotation).cross(up).negate();
+                forward.y = 0;
+            }
+            forward.normalize().applyAxisAngle(up, player.rotation.y);
+            const speed = 2 * (Math.min(magnitude, 1) - 0.2) / (0.8 * magnitude);
+            step.set(-forward.z, 0, forward.x).multiplyScalar(stick.x)
+                .addScaledVector(forward, -stick.y).multiplyScalar(speed * delta);
+            desiredViewerPosition.add(step);
         }
-        forward.normalize().applyAxisAngle(up, player.rotation.y);
-        const speed = 2 * (Math.min(magnitude, 1) - 0.2) / (0.8 * magnitude);
-        step.set(-forward.z, 0, forward.x).multiplyScalar(stick.x)
-            .addScaledVector(forward, -stick.y).multiplyScalar(speed * delta);
-        player.position.x = THREE.MathUtils.clamp(viewerPosition.x + step.x, -14.5, 14.5) - headOffset.x;
-        player.position.z = THREE.MathUtils.clamp(viewerPosition.z + step.z, -14.5, 14.5) - headOffset.z;
+        if (!hasSafeViewerPosition) safeViewerPosition.copy(viewerPosition);
+        hasSafeViewerPosition = true;
+        constrainMovement(safeViewerPosition, desiredViewerPosition, obstacles);
+        player.position.x += safeViewerPosition.x - viewerPosition.x;
+        player.position.z += safeViewerPosition.z - viewerPosition.z;
     }
 
     function drawVR(frame, time) {
@@ -322,6 +340,7 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
         activeSession = null;
         activeMode = null;
         previousVRTime = null;
+        hasSafeViewerPosition = false;
         turnReady = true;
         clearHover();
         // Zurück an die Stelle, an der der Desktop-Modus verlassen wurde.
@@ -465,6 +484,29 @@ function readThumbstick(source) {
     if (!axes || axes.length < 2) return null;
     const offset = axes.length >= 4 ? 2 : 0;
     return { x: axes[offset], y: axes[offset + 1] };
+}
+
+export function constrainMovement(position, desired, obstacles) {
+    const x = THREE.MathUtils.clamp(desired.x, -14.5, 14.5);
+    const z = THREE.MathUtils.clamp(desired.z, -14.5, 14.5);
+    const distance = Math.max(Math.abs(x - position.x), Math.abs(z - position.z));
+    const steps = Math.max(1, Math.ceil(distance / 0.12));
+    const dx = (x - position.x) / steps;
+    const dz = (z - position.z) / steps;
+
+    // Resolve each axis separately so diagonal movement can slide along an obstacle.
+    for (let i = 0; i < steps; i++) {
+        const nextX = position.x + dx;
+        if (!overlapsObstacle(nextX, position.z, obstacles)) position.x = nextX;
+        const nextZ = position.z + dz;
+        if (!overlapsObstacle(position.x, nextZ, obstacles)) position.z = nextZ;
+    }
+}
+
+function overlapsObstacle(x, z, obstacles) {
+    const clearance = 0.3;
+    return obstacles.some(({ min, max }) => x > min.x - clearance && x < max.x + clearance
+        && z > min.z - clearance && z < max.z + clearance);
 }
 
 function createInfoCard() {

@@ -10,7 +10,7 @@ Im Projektordner einen lokalen Webserver starten.
 python -m http.server 8000
 ```
 
-Im Browser [localhost:8000](http://localhost:8000) öffnen. Für die Bibliotheken, die Mona Lisa und die Bodentextur braucht die Seite Internetzugang.
+Im Browser [localhost:8000](http://localhost:8000) öffnen. Bibliotheken, Gemälde und Bodentextur sind im Projekt enthalten.
 
 Alternativ den Projektordner in Visual Studio Code öffnen. Mit der Erweiterung **Live Server** von Ritwick Dey auf `index.html` rechtsklicken und **Open with Live Server** wählen. Den Editor während der Nutzung geöffnet lassen.
 
@@ -47,7 +47,8 @@ Das Museum direkt im Meta Quest Browser öffnen und auf dem Startbildschirm **En
 | Linken Stick bewegen | In Blickrichtung laufen oder seitlich gehen |
 | Rechten Stick nach links oder rechts bewegen | Sich in 30-Grad-Schritten drehen |
 | Auf einen grünen Bodenpunkt zeigen und den Trigger drücken | Zum gewählten Punkt springen |
-| Auf ein Gemälde oder die Skulptur zeigen und den Trigger drücken | Infotafel im Raum öffnen |
+| Auf ein Gemälde oder die Skulptur zeigen und den Trigger drücken | Infotafel öffnen, bei Gemälden direkt unter dem Rahmen |
+| Auf **Baseboard LEDs** an der Wand unter dem EXIT-Schild zeigen und den Trigger drücken | Die LED-Streifen an den Fußleisten ein- oder ausschalten |
 | Ins Leere zeigen und den Trigger drücken | Infotafel schließen |
 | Auf die Skulptur zeigen und die seitliche Griff-Taste halten | Skulptur aufnehmen und mit dem Controller bewegen |
 | Griff-Taste loslassen | Skulptur zurück in die Vitrine legen |
@@ -55,6 +56,7 @@ Das Museum direkt im Meta Quest Browser öffnen und auf dem Startbildschirm **En
 Zum Verlassen der VR-Ansicht die immersive Sitzung über das Systemmenü der Brille beenden. Danach erscheint wieder die Browseransicht.
 
 Mit nur einem verbundenen Controller dient dessen Stick zum Laufen.
+Die Bank, die Vitrine und die Eckpflanzen begrenzen die Bewegung mit dem Stick und beim physischen Gehen.
 
 ## Steuerung in AR
 
@@ -80,12 +82,10 @@ Die Größe ist auf das 0,4- bis 2-Fache begrenzt. Die Bildschirmtasten für Dre
 - `index.html` enthält die Startseite, das Layout und die Schaltflächen.
 - `app.js` baut den Ausstellungsraum auf und steuert den Rundgang am Computer.
 - `xr.js` enthält die VR- und AR-Funktionen.
-- `artworks/` enthält sieben lokal gespeicherte Gemäldebilder.
+- `paintings/` enthält die acht Gemäldebilder. Die Bodentextur liegt in `textures/`, die Bibliotheken in `vendor/`.
 
 ## Quellen
 
-- [Three.js r150](https://github.com/mrdoob/three.js/tree/r150) und [dat.gui](https://github.com/dataarts/dat.gui) werden über unpkg geladen.
+- [Three.js r150](https://github.com/mrdoob/three.js/tree/r150) und [dat.gui](https://github.com/dataarts/dat.gui) sind lokal enthalten.
 - [WebXR-Beispiele der Immersive Web Working Group](https://immersive-web.github.io/webxr-samples/) dienten als Referenz für XR-Eingabe und Hit Tests.
-- Lokale Bilddateien von Wikimedia Commons: [American Gothic](https://commons.wikimedia.org/wiki/File:Grant_Wood_-_American_Gothic.jpeg), [The Bedroom](https://commons.wikimedia.org/wiki/File:Vincent_van_Gogh_-_The_Bedroom_-_Google_Art_Project.jpg), [A Sunday on La Grande Jatte](https://commons.wikimedia.org/wiki/File:A_Sunday_on_La_Grande_Jatte,_Georges_Seurat,_1884.jpg), [Paris Street; Rainy Day](https://commons.wikimedia.org/wiki/File:Gustave_Caillebotte_-_Paris_Street;_Rainy_Day_-_Google_Art_Project.jpg), [Water Lilies](https://commons.wikimedia.org/wiki/File:Claude_Monet_-_Water_Lilies_-_1906,_Ryerson.jpg).
-- Weitere lokale Bilddateien von Wikimedia Commons: [Self-Portrait](https://commons.wikimedia.org/wiki/File:Van_Gogh_-_Selbstbildnis7.jpeg) und [The Song of the Lark](https://commons.wikimedia.org/wiki/File:Song_of_the_Lark_-_Jules_Breton.png).
-- Die Mona Lisa stammt aus [Mike Bostocks Bilddatei](https://gist.github.com/mbostock/9511ae067889eefa5537eedcbbf87dab). Falls ein Bild nicht geladen werden kann, bleibt die Tafel mit Titel und Beschreibung auswählbar. Die Bodentextur stammt aus den [Three.js-Beispielen](https://threejs.org/examples/textures/hardwood2_diffuse.jpg).
+- Quellen zu den Gemälden stehen in [ARTWORK-SOURCES.md](ARTWORK-SOURCES.md). Die Bodentextur stammt aus den [Three.js-Beispielen](https://threejs.org/examples/textures/hardwood2_diffuse.jpg).

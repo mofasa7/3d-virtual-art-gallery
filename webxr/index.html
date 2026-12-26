@@ -259,13 +259,13 @@
         }
     </style>
 
-    <!-- Import Map: Three.js und dat.gui per CDN laden -->
+    <!-- Lokale Three.js- und dat.gui-Module -->
     <script type="importmap">
       {
         "imports": {
-          "three": "https://unpkg.com/three@0.150.0/build/three.module.js",
-          "three/addons/": "https://unpkg.com/three@0.150.0/examples/jsm/",
-          "dat.gui": "https://unpkg.com/dat.gui@0.7.9/build/dat.gui.module.js"
+          "three": "./vendor/three.module.js",
+          "three/addons/": "./vendor/three-addons/",
+          "dat.gui": "./vendor/dat.gui.module.js"
         }
       }
     </script>
@@ -280,7 +280,8 @@
                 <button id="launch-ar" type="button" aria-describedby="launch-status" disabled>Enter AR</button>
             </div>
             <p id="launch-status" role="status">Checking WebXR support…</p>
-            <button id="start-desktop" type="button">Explore on Desktop</button>
+            <button id="start-desktop" type="button" aria-describedby="artwork-status" disabled>Explore on Desktop</button>
+            <p id="artwork-status" role="status">Loading paintings…</p>
             <p>
                 <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Move &nbsp;&nbsp;
                 <kbd>Mouse</kbd> Look<br>
@@ -323,6 +324,6 @@
     </div>
 
     <!-- app.js laden -->
-    <script type="module" src="app.js?v=3"></script>
+    <script type="module" src="app.js?v=4"></script>
 </body>
 </html>

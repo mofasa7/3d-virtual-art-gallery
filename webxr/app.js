@@ -2,22 +2,34 @@
  * app.js - 3D Virtual Art Gallery
  *
  * Ein virtuelles Museum mit Three.js. Man kann sich frei im Raum bewegen,
- * Gemaelde anklicken und Infos dazu sehen. Bildquellen stehen in der README.
+ * Gemaelde anklicken und Infos dazu sehen. Die Bilder werden lokal geladen. Die Originale stammen unter anderem vom
+ * Art Institute of Chicago.
  */
 
 import * as THREE from 'three';
 import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
 import { GUI } from 'dat.gui';
-import { setupXR } from './xr.js?v=3';
+import { constrainMovement, setupXR } from './xr.js?v=4';
 
 // Globale Variablen
 let scene, camera, renderer, controls;
 let raycaster, mouse;
 let gui, guiParams;
 const paintings = [];    // alle Gemaelde-Meshes
-const spotLights = [];   // Spotlight pro Gemaelde
+const paintingFixtures = []; // Leuchte pro Gemaelde
+const obstacleMeshes = [];
+let obstacles, galleryXR, ledSwitch;
+const ARTWORK_COUNT = 8;
+let loadedPaintings = 0;
+let failedPaintings = 0;
+
+// sRGB-Eingabefarben werden in den linearen Farbraum umgerechnet.
+THREE.ColorManagement.enabled = true;
+const fixtureMetal = new THREE.MeshStandardMaterial({
+    color: 0x626169, roughness: 0.52, metalness: 0.20
+});
+const fixtureLens = new THREE.MeshBasicMaterial({ color: 0xfff4de, toneMapped: false });
 let floatingSculpture = null;
-let galleryXR;
 
 // Bewegung
 let moveForward = false;
@@ -27,11 +39,15 @@ let moveRight = false;
 let isSprinting = false;
 const velocity = new THREE.Vector3();
 const direction = new THREE.Vector3();
+const previousDesktopPosition = new THREE.Vector3();
 let prevTime = performance.now();
 let crosshairEl, hoverLabelEl;
 let cinematicMode = false;
+let infoHideTimer;
 let cinematicTarget = new THREE.Vector3();
 let cinematicLookAt = new THREE.Vector3();
+
+
 
 // Alles initialisieren: Szene, Kamera, Renderer, Steuerung und dann den Raum aufbauen
 function init() {
@@ -51,34 +67,32 @@ function init() {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 0.95;
+    renderer.toneMappingExposure = 1.0;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.useLegacyLights = false; // Lichtintensitaet nimmt mit 1/r^2 ab.
     document.body.appendChild(renderer.domElement);
 
     // First-Person Steuerung (wie bei einem Ego-Shooter)
     controls = new PointerLockControls(camera, document.body);
     const blocker = document.getElementById('blocker');
-    const instructions = document.getElementById('instructions');
     const resumeButton = document.getElementById('resume-exploring');
     let hasEntered = false;
 
     document.getElementById('start-desktop').addEventListener('click', () => {
-        controls.lock();
+        if (loadedPaintings + failedPaintings === ARTWORK_COUNT) controls.lock();
     });
     resumeButton.addEventListener('click', () => controls.lock());
     controls.addEventListener('lock', () => {
         hasEntered = true;
-        cinematicMode = false;
         resumeButton.hidden = true;
-        instructions.style.display = 'none';
         blocker.hidden = true;
     });
     controls.addEventListener('unlock', () => {
-        // Nach Esc bleibt der Raum sichtbar, damit man die Bilder verschieben kann.
-        resumeButton.hidden = cinematicMode || renderer.xr.isPresenting;
         moveForward = moveBackward = moveLeft = moveRight = isSprinting = false;
         velocity.set(0, 0, 0);
         crosshairEl.classList.remove('hover');
         hoverLabelEl.classList.remove('visible');
+        resumeButton.hidden = cinematicMode || renderer.xr.isPresenting;
     });
     renderer.xr.addEventListener('sessionstart', () => {
         blocker.hidden = true;
@@ -93,20 +107,11 @@ function init() {
 
     // Tastatur-Events fuer WASD-Bewegung
     const onKeyDown = (event) => {
-        // Esc beendet auch den Kameraflug, ohne die Maus wieder einzufangen.
-        if (event.code === 'Escape' && hasEntered && !renderer.xr.isPresenting) {
-            cinematicMode = false;
-            document.getElementById('infobox').classList.remove('visible');
-            resumeButton.hidden = false;
-            return;
-        }
         // Wenn gerade ein Kameraflug laeuft, abbrechen bei Tastendruck
         if (cinematicMode) {
-            cinematicMode = false;
-            controls.lock();
+            exitArtworkView();
             return;
         }
-        if (!controls.isLocked) return;
         switch (event.code) {
             case 'ArrowUp': case 'KeyW': moveForward = true; break;
             case 'ArrowLeft': case 'KeyA': moveLeft = true; break;
@@ -134,7 +139,7 @@ function init() {
     // Alle Szenen-Elemente aufbauen
     buildRoom();
     buildCeiling();
-    buildBaseboards();
+    ledSwitch = buildBaseboards();
     buildCrownMolding();
     buildBench();
     setupLighting();
@@ -145,7 +150,9 @@ function init() {
     buildPlants();
     buildTrackLighting();
     setupGUI();
-    galleryXR = setupXR(renderer, scene, camera, paintings, floatingSculpture, resetDesktopControls);
+    scene.updateMatrixWorld(true);
+    obstacles = obstacleMeshes.map(object => new THREE.Box3().setFromObject(object));
+    galleryXR = setupXR(renderer, scene, camera, paintings, floatingSculpture, resetDesktopControls, { obstacles, ledSwitch });
 
     // Events
     addEventListener('click', onMouseClick);
@@ -162,13 +169,13 @@ function createWoodTexture() {
     const loader = new THREE.TextureLoader();
     loader.crossOrigin = 'anonymous';
     // Lade ein echtes Bild einer Holztextur
-    const texture = loader.load('https://threejs.org/examples/textures/hardwood2_diffuse.jpg');
+    const texture = loader.load('./textures/hardwood2_diffuse.jpg');
     texture.wrapS = THREE.RepeatWrapping;
     texture.wrapT = THREE.RepeatWrapping;
     texture.repeat.set(6, 6); // 6x6 Kachelung für die Raumgröße
 
     // Für moderne Three.js Versionen, um die Farben korrekt darzustellen
-    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.encoding = THREE.sRGBEncoding;
 
     return texture;
 }
@@ -238,7 +245,7 @@ function buildBaseboards() {
         roughness: 0.3,
         metalness: 0.2,
         emissive: 0xffa850,
-        emissiveIntensity: 0.18
+        emissiveIntensity: 0.7
     });
 
     const HEIGHT = 0.25;
@@ -263,16 +270,38 @@ function buildBaseboards() {
     addBaseboard([14.85, HEIGHT / 2, 0], [DEPTH, HEIGHT, 30], [14.82, HEIGHT + 0.02, 0], [0.03, 0.04, 29.5]);
     addBaseboard([0, HEIGHT / 2, 14.85], [30, HEIGHT, DEPTH], [0, HEIGHT + 0.02, 14.82], [29.5, 0.04, 0.03]);
 
-    // Warmes Licht an jeder Wand fuer den LED-Effekt
-    const ledLightPositions = [
-        [0, 0.3, -14.6], [-14.6, 0.3, 0], [14.6, 0.3, 0], [0, 0.3, 14.6]
-    ];
+    const label = document.createElement('canvas');
+    label.width = 512;
+    label.height = 192;
+    const ctx = label.getContext('2d');
+    const texture = new THREE.CanvasTexture(label);
+    texture.encoding = THREE.sRGBEncoding;
+    const switchMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.9, 0.34),
+        new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }));
+    switchMesh.position.set(0, 1.65, 14.73);
+    switchMesh.rotation.y = Math.PI;
+    scene.add(switchMesh);
 
-    ledLightPositions.forEach(([x, y, z]) => {
-        const light = new THREE.PointLight(0xffa850, 0.8, 20);
-        light.position.set(x, y, z);
-        scene.add(light);
-    });
+    let on = true;
+    function updateSwitch() {
+        ledMat.emissiveIntensity = on ? 0.7 : 0;
+        ctx.fillStyle = '#202624';
+        ctx.fillRect(0, 0, label.width, label.height);
+        ctx.font = 'bold 42px sans-serif';
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText('Baseboard LEDs', 25, 68);
+        ctx.font = 'bold 48px sans-serif';
+        ctx.fillStyle = on ? '#a5ebc2' : '#d0d5d3';
+        ctx.fillText(on ? 'ON' : 'OFF', 25, 145);
+        texture.needsUpdate = true;
+    }
+
+    switchMesh.userData.toggle = () => {
+        on = !on;
+        updateSwitch();
+    };
+    updateSwitch();
+    return switchMesh;
 }
 
 // Zierleisten oben an der Decke
@@ -335,35 +364,94 @@ function buildBench() {
 
     benchGroup.position.set(0, 0, 2);
     scene.add(benchGroup);
+    obstacleMeshes.push(benchGroup);
 }
 
 
-// Beleuchtung - mehrere Lichtquellen uebereinander fuer realistischen Look
+// Beleuchtung: indirektes Fuelllicht und die zentrale Deckenleuchte.
 function setupLighting() {
-    // Ganz schwaches Umgebungslicht
-    scene.add(new THREE.AmbientLight(0xffffff, 0.06));
+    scene.add(new THREE.AmbientLight(0xffffff, 0.12));
+    scene.add(new THREE.HemisphereLight(0xe4eaff, 0xc3aa90, 0.32));
 
-    // Hemisphere-Licht (oben kuehler, unten waermer)
-    scene.add(new THREE.HemisphereLight(0xc8d8ff, 0x1a1008, 0.12));
-
-    // Punktlicht in der Mitte
-    const centerLight = new THREE.PointLight(0xffeedd, 2.5, 15);
-    centerLight.position.set(1.25, 5, 2);
+    // Beide Lichtanteile sitzen unmittelbar vor dem leuchtenden Diffusor.
+    const centerLight = new THREE.PointLight(0xfff0dc, 80, 30, 2);
+    centerLight.position.set(0, 11.59, 0);
     scene.add(centerLight);
 
-    // Oberlicht von der Decke
-    const skylight = new THREE.SpotLight(0xd0e0ff, 0.5);
-    skylight.position.set(0, 11.5, 0);
-    skylight.angle = Math.PI / 3;
-    skylight.penumbra = 1.0;
-    skylight.decay = 1.2;
-    skylight.distance = 25;
-    skylight.castShadow = true;
-    skylight.shadow.mapSize.set(2048, 2048);
-    scene.add(skylight);
-    scene.add(skylight.target);
+    const ceilingLight = new THREE.SpotLight(0xfff2e3, 185, 30, Math.PI / 3, 0.85, 2);
+    ceilingLight.position.copy(centerLight.position);
+    ceilingLight.castShadow = true;
+    ceilingLight.shadow.mapSize.set(2048, 2048);
+    scene.add(ceilingLight, ceilingLight.target);
 }
 
+// Richtet ein zylindrisches Strahlergehaeuse auf sein beleuchtetes Objekt aus.
+// Die Linse sitzt genau dort, wo die Lichtquelle beginnt.
+function createSpotHead(aperture, target) {
+    const head = new THREE.Group();
+    head.position.copy(aperture);
+    const axis = target.clone().sub(aperture).normalize();
+    head.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
+
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.16, 0.38, 24), fixtureMetal);
+    body.position.y = -0.22;
+    head.add(body);
+
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.177, 0.025, 8, 32), fixtureMetal);
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = -0.018;
+    head.add(rim);
+
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.155, 32), fixtureLens);
+    lens.rotation.x = -Math.PI / 2;
+    lens.position.y = -0.005;
+    head.add(lens);
+    return head;
+}
+
+// Wandmontage, Ausleger, Strahler und Lichtquelle bleiben beim Verschieben verbunden.
+function createPaintingFixture(frame, width, height) {
+    const fixture = new THREE.Group();
+    fixture.name = `Picture light: ${frame.userData.title}`;
+    fixture.position.copy(frame.position);
+    fixture.rotation.y = frame.rotation.y;
+
+    const aperture = new THREE.Vector3(0, height / 2 + 0.76, 1.65);
+    const target = new THREE.Vector3(0, -0.25, 0.08);
+    const axis = target.clone().sub(aperture).normalize();
+    const pivot = aperture.clone().addScaledVector(axis, -0.42);
+
+    const mount = new THREE.Mesh(new THREE.BoxGeometry(0.33, 0.48, 0.12), fixtureMetal);
+    mount.position.set(0, pivot.y, 0.03);
+    fixture.add(mount);
+
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.10, pivot.z), fixtureMetal);
+    arm.position.set(0, pivot.y, pivot.z / 2);
+    fixture.add(arm);
+
+    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.10, 12, 12), fixtureMetal);
+    joint.position.copy(pivot);
+    fixture.add(joint);
+    fixture.add(createSpotHead(aperture, target));
+
+    const angle = Math.atan((width * 0.68) / aperture.distanceTo(target)) + 0.12;
+    const spot = new THREE.SpotLight(0xfff4e3, 34, 12, angle, 0.78, 2);
+    spot.position.copy(aperture);
+    spot.target.position.copy(target);
+    fixture.add(spot.target, spot);
+    scene.add(fixture);
+    paintingFixtures.push(fixture);
+}
+
+function updateArtworkStatus() {
+    const button = document.getElementById('start-desktop');
+    const hint = document.getElementById('artwork-status');
+    const finished = loadedPaintings + failedPaintings;
+    button.disabled = finished < ARTWORK_COUNT;
+    hint.hidden = finished === ARTWORK_COUNT && !failedPaintings;
+    hint.textContent = finished < ARTWORK_COUNT ? 'Loading paintings…'
+        : `${loadedPaintings}/${ARTWORK_COUNT} paintings loaded. Reload to retry missing artwork.`;
+}
 
 // Erstellt ein Gemaelde: Holzrahmen + Passepartout + Bild-Textur + Spotlight
 function createPainting(id, title, desc, w, h, x, y, z, rotY, url) {
@@ -382,38 +470,28 @@ function createPainting(id, title, desc, w, h, x, y, z, rotY, url) {
         new THREE.PlaneGeometry(w + 0.12, h + 0.12),
         new THREE.MeshStandardMaterial({ color: 0xf5f0e6, roughness: 0.95 })
     );
-    innerMat.position.z = 0.06;
+    innerMat.position.z = 0.077;
     frame.add(innerMat);
 
     // Das eigentliche Bild (als Child vom Rahmen, damit alles zusammen bleibt)
-    const loader = new THREE.TextureLoader();
-    loader.crossOrigin = 'anonymous';
-    const artworkMaterial = new THREE.MeshStandardMaterial({ roughness: 0.25 });
-    loader.load(url, texture => {
-        artworkMaterial.map = texture;
-        artworkMaterial.needsUpdate = true;
-    }, undefined, () => {
-        // Wenn das Bild nicht lädt, zeigen wir den Titel im Rahmen.
-        const label = document.createElement('canvas');
-        label.width = 768;
-        label.height = 512;
-        const ctx = label.getContext('2d');
-        ctx.fillStyle = '#28312e';
-        ctx.fillRect(0, 0, label.width, label.height);
-        ctx.fillStyle = '#fff';
-        ctx.textAlign = 'center';
-        ctx.font = 'bold 44px sans-serif';
-        ctx.fillText(title, 384, 230, 680);
-        ctx.font = '28px sans-serif';
-        ctx.fillText('Image unavailable', 384, 285);
-        artworkMaterial.map = new THREE.CanvasTexture(label);
-        artworkMaterial.needsUpdate = true;
+    const material = new THREE.MeshStandardMaterial({ roughness: 0.85 });
+    const texture = new THREE.TextureLoader().load(url, () => {
+        loadedPaintings++;
+        updateArtworkStatus();
+    }, undefined, (error) => {
+        console.error(`Could not load painting: ${title}`, error);
+        failedPaintings++;
+        material.map = null;
+        material.color.setHex(0x9a8b7b);
+        material.needsUpdate = true;
+        updateArtworkStatus();
     });
-    const canvas = new THREE.Mesh(
-        new THREE.PlaneGeometry(w, h),
-        artworkMaterial
-    );
-    canvas.position.z = 0.08;
+    texture.encoding = THREE.sRGBEncoding;
+    texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    material.map = texture;
+    const canvas = new THREE.Mesh(new THREE.PlaneGeometry(w, h), material);
+    canvas.name = 'Artwork texture';
+    canvas.position.z = 0.082;
     canvas.castShadow = true;
     canvas.receiveShadow = true;
     frame.add(canvas);
@@ -421,20 +499,11 @@ function createPainting(id, title, desc, w, h, x, y, z, rotY, url) {
     // Metadaten speichern fuer Klick-Interaktion
     frame.userData = { id, title, description: desc, baseY: y };
 
-    // Warmes Spotlight auf das Bild
-    const spot = new THREE.SpotLight(0xfff0dd, 5.5);
-    spot.angle = Math.PI / 7;
-    spot.penumbra = 0.85;
-    spot.decay = 1.8;
-    spot.distance = 18;
-    spot.castShadow = false; // Schatten hier aus, sonst crasht WebGL bei 8 Lichtern
-    spot.position.copy(computeSpotlightPosition(frame));
-    spot.target = frame;
-
-    scene.add(spot);
     scene.add(frame);
     paintings.push(frame);
-    spotLights.push(spot);
+    createPaintingFixture(frame, w, h);
+
+
 }
 
 
@@ -445,66 +514,56 @@ function loadArtworks() {
     createPainting('art_1', 'Mona Lisa',
         'Leonardo da Vinci, c. 1503–1519  •  High Renaissance\n\nPerhaps the most famous painting in the world, celebrated for her enigmatic smile and Leonardo\'s pioneering sfumato technique. Housed in the Louvre, Paris.',
         2.0, 3.0, 0, 4, -14.8, 0,
-        'https://gist.githubusercontent.com/mbostock/9511ae067889eefa5537eedcbbf87dab/raw/944b6e5fe8dd535d6381b93d88bf4a854dac53d4/mona-lisa.jpg'
+        './paintings/mona-lisa.jpg'
     );
 
     createPainting('art_2', 'American Gothic',
         'Grant Wood, 1930  •  Regionalism\n\nThis iconic double portrait of a stern farmer and his daughter before a Carpenter Gothic house became an instant symbol of rural American identity. Art Institute of Chicago.',
-        2.0, 2.8, 4.5, 4, -14.8, 0,
-        './artworks/american-gothic.jpg'
+        2.0, 2.42, 8.8, 4, -14.8, 0,
+        './paintings/american-gothic.jpg'
     );
 
     // Linke Wand
     createPainting('art_3', 'The Bedroom',
         'Vincent van Gogh, 1889  •  Post-Impressionism\n\nVan Gogh painted three versions of his bedroom in the Yellow House at Arles. With its bold, flat areas of color and tilting perspective, the painting conveys both simple comfort and emotional intensity. Art Institute of Chicago.',
-        3.2, 2.5, -14.8, 4, -5, Math.PI / 2,
-        './artworks/the-bedroom.jpg'
+        3.2, 2.5, -14.8, 4, -5.025, Math.PI / 2,
+        './paintings/the-bedroom.jpg'
     );
 
     createPainting('art_4', 'A Sunday on La Grande Jatte',
         'Georges Seurat, 1884–1886  •  Neo-Impressionism / Pointillism\n\nSeurat\'s masterpiece depicts Parisians relaxing on a Seine island. Composed entirely of tiny dots of pure color (pointillism), it revolutionized how artists thought about color and perception. Art Institute of Chicago.',
-        3.5, 2.2, -14.8, 4, 5, Math.PI / 2,
-        './artworks/la-grande-jatte.jpg'
+        3.3, 2.2, -14.8, 4, 5.025, Math.PI / 2,
+        './paintings/la-grande-jatte.jpg'
     );
 
     // Rechte Wand
-    createPainting('art_5', 'Self-Portrait',
-        'Vincent van Gogh, 1887\n\nVan Gogh painted this self-portrait in Paris. Short strokes of blue, green, and orange make the surface lively, especially around his face and beard. Art Institute of Chicago.',
-        2.4, 3.0, 14.8, 4, -5, -Math.PI / 2,
-        './artworks/self-portrait.jpg'
+    createPainting('art_5', 'The Old Guitarist',
+        'Pablo Picasso, 1903–1904  •  Blue Period\n\nThis haunting painting portrays a gaunt, blind old man hunched over his guitar in shades of blue. It reflects the poverty and suffering Picasso observed in Barcelona. Art Institute of Chicago.',
+        2.01, 3.0, 14.8, 4, -4.7, -Math.PI / 2,
+        './paintings/the-old-guitarist.jpg'
     );
 
     createPainting('art_6', 'Paris Street; Rainy Day',
         'Gustave Caillebotte, 1877  •  Impressionism\n\nThis grand-scale canvas captures a wet Parisian intersection with photographic precision. Its cool palette, crisp geometry, and sense of urban anonymity make it one of the most striking cityscapes of the 19th century. Art Institute of Chicago.',
-        3.2, 2.5, 14.8, 4, 5, -Math.PI / 2,
-        './artworks/paris-street.jpg'
+        3.2, 2.43, 14.8, 4, 4.7, -Math.PI / 2,
+        './paintings/paris-street.jpg'
     );
 
     // Vordere Wand
     createPainting('art_7', 'Water Lilies',
         'Claude Monet, 1906  •  Impressionism\n\nPart of Monet\'s legendary series of approximately 250 oil paintings depicting his flower garden at Giverny. These shimmering, almost abstract canvases anticipated Abstract Expressionism by decades. Art Institute of Chicago.',
-        3.2, 2.4, -4.5, 4, 14.8, Math.PI,
-        './artworks/water-lilies.jpg'
+        2.5, 2.4, -4.52, 4, 14.8, Math.PI,
+        './paintings/water-lilies.jpg'
     );
 
-    createPainting('art_8', 'The Song of the Lark',
-        'Jules Breton, 1884\n\nA young field worker holding a sickle pauses at dawn. The title suggests she is listening to a lark as the sun rises behind her. Art Institute of Chicago.',
-        2.0, 3.0, 4.5, 4, 14.8, Math.PI,
-        './artworks/song-of-the-lark.jpg'
-    );
-}
-
-
-// Berechnet wo das Spotlight fuer ein Bild hin muss (4 ueber + 3 vor dem Bild)
-function computeSpotlightPosition(frame) {
-    const offset = new THREE.Vector3(0, 4, 3);
-    offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), frame.rotation.y);
-    return new THREE.Vector3(
-        frame.position.x + offset.x,
-        frame.position.y + offset.y,
-        frame.position.z + offset.z
+    createPainting('art_8', 'Time Transfixed',
+        'René Magritte, 1938  •  Surrealism\n\nA locomotive emerges from a domestic fireplace in this quintessentially Surrealist image. Magritte disrupts everyday reality with calm precision, forcing the viewer to question the boundary between the ordinary and the impossible. Art Institute of Chicago.',
+        1.97, 3.0, 4.52, 4, 14.8, Math.PI,
+        './paintings/time-transfixed.jpg'
     );
 }
+
+
 
 
 // Vitrine mit Glaskuppel und einer goldenen Skulptur drin (dreht sich in animate())
@@ -552,18 +611,24 @@ function buildGlassPedestal() {
     group.add(sculpture);
     floatingSculpture = sculpture;
 
-    // Spot auf die Vitrine
-    const pSpot = new THREE.SpotLight(0xfff8e0, 3);
-    pSpot.position.set(0, 4, 0);
-    pSpot.angle = Math.PI / 10;
-    pSpot.penumbra = 0.9;
-    pSpot.decay = 1.5;
-    pSpot.distance = 8;
-    pSpot.target = sculpture;
-    group.add(pSpot);
+    // Ein zusaetzlicher Schienenstrahler zielt schraeg auf die Vitrine.
+    const pivot = new THREE.Vector3(0, 11.74, 5);
+    const axis = sculpture.position.clone().sub(pivot).normalize();
+    const aperture = pivot.clone().addScaledVector(axis, 0.42);
+    group.add(createSpotHead(aperture, sculpture.position));
+    const mount = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, 0.23), fixtureMetal);
+    mount.position.set(0, 11.76, 5);
+    group.add(mount);
+    const pSpot = new THREE.SpotLight(0xfff8e0, 110, 18, Math.PI / 17, 0.75, 2);
+    pSpot.position.copy(aperture);
+    const exhibitCenter = new THREE.Object3D();
+    exhibitCenter.position.copy(sculpture.position);
+    pSpot.target = exhibitCenter;
+    group.add(pSpot, exhibitCenter);
 
     group.position.set(2.5, 0, 2);
     scene.add(group);
+    obstacleMeshes.push(plate);
 }
 
 
@@ -635,6 +700,7 @@ function buildExitSign() {
     ctx.fillText('EXIT', 128, 64);
 
     const texture = new THREE.CanvasTexture(canvas);
+    texture.encoding = THREE.sRGBEncoding;
     const signMat = new THREE.MeshStandardMaterial({
         map: texture,
         emissive: 0x39ff14,
@@ -683,48 +749,36 @@ function buildPlants() {
 
         g.position.set(x, 0, z);
         scene.add(g);
+        obstacleMeshes.push(g);
     });
 }
 
 
-// Deckenleuchten: zwei Schienen mit je 5 Spots
+// Deckenleuchten: sichtbare Schienenstrahler mit passgenauen Lichtaustritten.
 function buildTrackLighting() {
-    const trackGeo = new THREE.BoxGeometry(22, 0.08, 0.08);
-    const trackMat = new THREE.MeshStandardMaterial({ color: 0x111111, metalness: 0.8, roughness: 0.2 });
-    const fixtureGeo = new THREE.CylinderGeometry(0.08, 0.08, 0.25, 8);
-    const fixtureMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, metalness: 0.7, roughness: 0.3 });
-
+    const trackGeo = new THREE.BoxGeometry(22, 0.10, 0.13);
     [-7, 7].forEach(z => {
-        // Schiene
-        const rail = new THREE.Mesh(trackGeo, trackMat);
-        rail.position.set(0, 11.8, z);
-        rail.castShadow = true;
+        const rail = new THREE.Mesh(trackGeo, fixtureMetal);
+        rail.position.set(0, 11.88, z);
         scene.add(rail);
 
-        // 5 Leuchten pro Schiene
         [-10, -5, 0, 5, 10].forEach(x => {
-            const fixture = new THREE.Mesh(fixtureGeo, fixtureMat);
-            fixture.position.set(x, 11.65, z);
-            fixture.rotation.x = Math.PI / 12;
-            fixture.castShadow = true;
-            scene.add(fixture);
+            const mount = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.16, 0.23), fixtureMetal);
+            mount.position.set(x, 11.76, z);
+            scene.add(mount);
 
-            const spot = new THREE.SpotLight(0xfff5e6, 1.8);
-            spot.position.set(x, 11.5, z);
-            spot.target.position.set(x, 0, z);
-            spot.angle = Math.PI / 4;
-            spot.penumbra = 0.8;
-            spot.distance = 15;
-            spot.decay = 1.5;
-            spot.castShadow = false; // Schatten aus wegen WebGL Textur-Limit
-            scene.add(spot);
-            scene.add(spot.target);
+            const aperture = new THREE.Vector3(x, 11.28, z);
+            const target = new THREE.Vector3(x, 0, z);
+            scene.add(createSpotHead(aperture, target));
+            const spot = new THREE.SpotLight(0xfff3e5, 45, 19, Math.PI / 4, 0.80, 2);
+            spot.position.copy(aperture);
+            spot.target.position.copy(target);
+            scene.add(spot, spot.target);
         });
     });
 }
 
-
-// Decke mit Oberlicht (Milchglas in der Mitte)
+// Decke mit einer eingefassten, leuchtenden LED-Flaeche
 function buildCeiling() {
     const ceilingMat = new THREE.MeshStandardMaterial({
         color: 0xf0f0f0,
@@ -757,23 +811,24 @@ function buildCeiling() {
         scene.add(piece);
     });
 
-    // Milchglas-Scheibe
-    const glassMat = new THREE.MeshPhysicalMaterial({
-        color: 0xd8e8ff,
-        transparent: true,
-        opacity: 0.25,
-        roughness: 0.15,
-        side: THREE.DoubleSide
+    // Vier opale Diffusorfelder in einem realen Leuchtenrahmen.
+    const panelMaterial = new THREE.MeshBasicMaterial({ color: 0xfff3df, toneMapped: false });
+    const gap = 0.07;
+    const panelSize = (S - gap) / 2;
+    [-1, 1].forEach(x => {
+        [-1, 1].forEach(z => {
+            const panel = new THREE.Mesh(new THREE.BoxGeometry(panelSize, 0.045, panelSize), panelMaterial);
+            panel.name = 'Ceiling luminaire diffuser';
+            panel.position.set(x * (panelSize + gap) / 2, 11.64, z * (panelSize + gap) / 2);
+            scene.add(panel);
+        });
     });
-    const glass = new THREE.Mesh(new THREE.PlaneGeometry(S, S), glassMat);
-    glass.rotation.x = Math.PI / 2;
-    glass.position.y = 11.95;
-    scene.add(glass);
+    const crossX = new THREE.Mesh(new THREE.BoxGeometry(S, 0.08, gap), frameMat);
+    const crossZ = new THREE.Mesh(new THREE.BoxGeometry(gap, 0.08, S), frameMat);
+    crossX.position.y = crossZ.position.y = 11.63;
+    scene.add(crossX, crossZ);
 
-    // Licht das durch das Oberlicht scheint
-    const skylightGlow = new THREE.PointLight(0xd0e8ff, 1.5, 20);
-    skylightGlow.position.set(0, 11.5, 0);
-    scene.add(skylightGlow);
+
 }
 
 
@@ -785,7 +840,16 @@ function setupGUI() {
 
     guiParams = { targetID: 'art_1', posX: 0, posY: 4, posZ: -14.8 };
 
-    const titleToID = Object.fromEntries(paintings.map(({ userData }) => [userData.title, userData.id]));
+    const titleToID = {
+        'Mona Lisa': 'art_1',
+        'American Gothic': 'art_2',
+        'The Bedroom': 'art_3',
+        'A Sunday on La Grande Jatte': 'art_4',
+        'The Old Guitarist': 'art_5',
+        'Paris Street; Rainy Day': 'art_6',
+        'Water Lilies': 'art_7',
+        'Time Transfixed': 'art_8',
+    };
 
     const folder = gui.addFolder('Object Placement (Setup)');
     folder.add(guiParams, 'targetID', titleToID).name('Select Painting').onChange(syncGUIToSelectedPainting);
@@ -812,22 +876,26 @@ function updatePaintingPosition() {
     t.position.set(guiParams.posX, guiParams.posY, guiParams.posZ);
     t.userData.baseY = guiParams.posY;
     const i = paintings.indexOf(t);
-    if (i !== -1 && spotLights[i]) {
-        spotLights[i].position.copy(computeSpotlightPosition(t));
-        spotLights[i].target.updateMatrixWorld();
-    }
+    if (i !== -1) paintingFixtures[i].position.copy(t.position);
 }
 
 
+// Beim Verlassen des Bildmodus bleiben die Informationen kurz sichtbar.
+function exitArtworkView() {
+    cinematicMode = false;
+    clearTimeout(infoHideTimer);
+    infoHideTimer = setTimeout(() => {
+        document.getElementById('infobox').classList.remove('visible');
+    }, 2500);
+    controls.lock();
+}
+
 // Klick-Erkennung: Bild angeklickt -> Infos anzeigen + Kamera fliegt hin
 function onMouseClick(event) {
-    // Klicks auf Regler und Schaltflächen gehören nicht zur Bildauswahl.
-    if (renderer.xr.isPresenting || event.target.closest('#xr-controls, #ar-overlay, #resume-exploring, #instructions, .dg')) return;
+    if (renderer.xr.isPresenting || event.target.closest('#instructions, #xr-controls, #ar-overlay, #resume-exploring, .dg')) return;
     // Falls gerade ein Kameraflug laeuft, beenden
     if (cinematicMode) {
-        cinematicMode = false;
-        document.getElementById('infobox').classList.remove('visible');
-        controls.lock();
+        exitArtworkView();
         return;
     }
     if (controls.isLocked) {
@@ -839,6 +907,11 @@ function onMouseClick(event) {
     }
     raycaster.setFromCamera(mouse, camera);
     const hits = raycaster.intersectObjects(paintings, true);
+    const switchHit = raycaster.intersectObject(ledSwitch, false)[0];
+    if (switchHit && (!hits.length || switchHit.distance < hits[0].distance)) {
+        ledSwitch.userData.toggle();
+        return;
+    }
     const box = document.getElementById('infobox');
 
     if (hits.length > 0) {
@@ -846,6 +919,7 @@ function onMouseClick(event) {
         while (root.parent && root.parent !== scene) root = root.parent;
         document.getElementById('info-title').textContent = root.userData.title;
         document.getElementById('info-desc').textContent = root.userData.description;
+        clearTimeout(infoHideTimer);
         box.classList.add('visible');
 
         // Kamera fliegt vor das Bild (cinematic mode)
@@ -859,6 +933,7 @@ function onMouseClick(event) {
             controls.unlock();
         }
     } else {
+        clearTimeout(infoHideTimer);
         box.classList.remove('visible');
     }
 }
@@ -873,17 +948,17 @@ function onWindowResize() {
 }
 
 
-// Vor dem Wechsel in XR lassen wir die Maus frei und stoppen die Bewegung.
 function resetDesktopControls() {
     cinematicMode = false;
+    clearTimeout(infoHideTimer);
     moveForward = moveBackward = moveLeft = moveRight = isSprinting = false;
     velocity.set(0, 0, 0);
     if (controls.isLocked) controls.unlock();
     document.getElementById('infobox').classList.remove('visible');
 }
 
-// Dieselbe Schleife zeichnet das Museum am PC und in der Brille.
 function animate(time, frame) {
+
     // Skulptur drehen und leicht schweben lassen
     if (floatingSculpture && !floatingSculpture.userData.held) {
         const t = performance.now() * 0.001;
@@ -907,7 +982,7 @@ function animate(time, frame) {
     // Bewegung berechnen
     const now = performance.now();
     if (controls.isLocked === true) {
-        const delta = (now - prevTime) / 1000;
+        const delta = Math.min((now - prevTime) / 1000, 0.05);
 
         // Reibung damit man nicht ewig gleitet
         velocity.x -= velocity.x * 10.0 * delta;
@@ -922,26 +997,12 @@ function animate(time, frame) {
         if (moveForward || moveBackward) velocity.z -= direction.z * speed * delta;
         if (moveLeft || moveRight) velocity.x -= direction.x * speed * delta;
 
+        const pos = controls.getObject().position;
+        previousDesktopPosition.copy(pos);
         controls.moveRight(-velocity.x * delta);
         controls.moveForward(-velocity.z * delta);
-
-
-        // Kollisionserkennung
-        const pos = controls.getObject().position;
-
-        // Nicht durch Waende laufen
-        pos.x = Math.max(-14.5, Math.min(14.5, pos.x));
-        pos.z = Math.max(-14.5, Math.min(14.5, pos.z));
-
-        // Nicht durch Bank und Vitrine laufen
-        if (pos.x > -2 && pos.x < 4 && pos.z > 0.5 && pos.z < 3.5) {
-            // Spieler rausschieben je nach Bewegungsrichtung
-            if (Math.abs(velocity.x) > Math.abs(velocity.z)) {
-                pos.x = velocity.x > 0 ? -2 : 4;
-            } else {
-                pos.z = velocity.z > 0 ? 0.5 : 3.5;
-            }
-        }
+        constrainMovement(previousDesktopPosition, pos, obstacles);
+        pos.copy(previousDesktopPosition);
 
         // Nicht hinter die Absperrung bei der Mona Lisa
         if (pos.x > -2.2 && pos.x < 2.2 && pos.z < -12.5) {
