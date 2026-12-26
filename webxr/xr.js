@@ -2,10 +2,13 @@ import * as THREE from 'three';
 
 const VR = 'immersive-vr';
 const AR = 'immersive-ar';
+const VR_WALK_SPEED = 2.3;
+const VR_RENDER_SCALE = 0.92;
 
 export function setupXR(renderer, museum, camera, paintings, sculpture, resetDesktopControls,
     { obstacles = [], ledSwitch = null } = {}) {
     const xr = renderer.xr;
+    const shadowMap = renderer.shadowMap;
     xr.enabled = true;
 
     const vrButton = document.getElementById('enter-vr');
@@ -31,7 +34,9 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
     let previousVRTime = null;
     let hasSafeViewerPosition = false;
     let turnReady = true;
+    let desktopShadowUpdates = null;
     const sculptureHome = sculpture.parent;
+    const sculptureCastsShadow = sculpture.castShadow;
     const sculpturePosition = new THREE.Vector3();
     const sculptureRotation = new THREE.Quaternion();
 
@@ -114,6 +119,8 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
         sculptureRotation.copy(sculpture.quaternion);
         holdingController = controller;
         sculpture.userData.held = true;
+        sculpture.castShadow = false;
+        shadowMap.needsUpdate = true;
         controller.add(sculpture);
         sculpture.position.set(0, 0, -0.5);
         sculpture.quaternion.identity();
@@ -127,6 +134,8 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
         sculpture.position.copy(sculpturePosition);
         sculpture.quaternion.copy(sculptureRotation);
         sculpture.userData.held = false;
+        sculpture.castShadow = sculptureCastsShadow;
+        shadowMap.needsUpdate = true;
         holdingController = null;
     }
 
@@ -239,7 +248,7 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
                 forward.y = 0;
             }
             forward.normalize().applyAxisAngle(up, player.rotation.y);
-            const speed = 2 * (Math.min(magnitude, 1) - 0.2) / (0.8 * magnitude);
+            const speed = VR_WALK_SPEED * (Math.min(magnitude, 1) - 0.2) / (0.8 * magnitude);
             step.set(-forward.z, 0, forward.x).multiplyScalar(stick.x)
                 .addScaledVector(forward, -stick.y).multiplyScalar(speed * delta);
             desiredViewerPosition.add(step);
@@ -323,6 +332,11 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
 
     function finishSession() {
         releaseSculpture(holdingController);
+        if (desktopShadowUpdates !== null) {
+            shadowMap.autoUpdate = desktopShadowUpdates;
+            shadowMap.needsUpdate = true;
+            desktopShadowUpdates = null;
+        }
         hitSource?.cancel();
         hitSource = null;
         arReferenceSpace?.removeEventListener('reset', keepARPlacement);
@@ -385,12 +399,17 @@ export function setupXR(renderer, museum, camera, paintings, sculpture, resetDes
                     marker.position.z = THREE.MathUtils.clamp(marker.position.z, -14.5, 14.5);
                     marker.visible = !overlapsObstacle(marker.position.x, marker.position.z, obstacles);
                 });
+                // The gallery is static in VR. Refresh its shadows on entry and when the sculpture is moved.
+                desktopShadowUpdates = shadowMap.autoUpdate;
+                shadowMap.autoUpdate = false;
+                shadowMap.needsUpdate = true;
             } else {
                 arOverlay.hidden = false;
                 arStatus.textContent = 'Move your device to find a surface.';
                 session.addEventListener('select', placeSculpture);
             }
             xr.setReferenceSpaceType('local');
+            xr.setFramebufferScaleFactor(mode === VR ? VR_RENDER_SCALE : 1);
             await xr.setSession(session);
 
             if (mode === AR && activeSession === session) {
