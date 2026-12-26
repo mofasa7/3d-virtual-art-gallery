@@ -119,6 +119,18 @@
             line-height: 2.2;
         }
 
+        #quest-gallery {
+            display: inline-block;
+            margin-bottom: 1rem;
+            padding: 0.65rem 1rem;
+            border: 1px solid #d7f3e8;
+            border-radius: 0.35rem;
+            background: #d7f3e8;
+            color: #172620;
+            font-weight: 700;
+            text-decoration: none;
+        }
+
         #instructions kbd {
             display: inline-block;
             background: rgba(255,255,255,0.08);
@@ -207,6 +219,7 @@
         <div id="instructions">
             <h1>Virtual Gallery</h1>
             <p class="subtitle">3D Art Museum Experience</p>
+            <a id="quest-gallery" href="./webxr/?v=3">Open VR / AR Gallery</a>
             <p>
                 <kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> Move &nbsp;&nbsp;
                 <kbd>Mouse</kbd> Look<br>
@@ -228,6 +241,6 @@
     </div>
 
     <!-- app.js laden -->
-    <script type="module" src="app.js?v=4"></script>
+    <script type="module" src="app.js?v=5"></script>
 </body>
 </html>

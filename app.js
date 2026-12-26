@@ -73,7 +73,8 @@ function init() {
     const blocker = document.getElementById('blocker');
     const instructions = document.getElementById('instructions');
 
-    instructions.addEventListener('click', () => {
+    instructions.addEventListener('click', event => {
+        if (event.target.closest('#quest-gallery')) return;
         if (loadedPaintings + failedPaintings === ARTWORK_COUNT) controls.lock();
     });
     controls.addEventListener('lock', () => {
