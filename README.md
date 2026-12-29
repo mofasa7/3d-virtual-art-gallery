@@ -2,7 +2,7 @@
 
 A browser-based museum built with Three.js, combining first-person exploration, interactive paintings and cinematic camera transitions.
 
-**Meta Quest:** [Open the WebXR museum in Meta Quest Browser](https://mofasa7.github.io/3d-virtual-art-gallery/webxr/) and choose **Enter VR** or **Enter AR**.
+**[Open the WebXR gallery](https://mofasa7.github.io/3d-virtual-art-gallery/webxr/)** · On Meta Quest, use Meta Quest Browser and choose **Enter VR** or **Enter AR**. See the [WebXR guide](webxr/README.md) for headset and local setup details.
 
 ## Features
 
@@ -27,7 +27,7 @@ From the project directory, start a static HTTP server. For example, with Python
 python -m http.server 8000 --bind localhost
 ```
 
-Open `http://localhost:8000` in a desktop browser with WebGL enabled. Click **Click to enter** after the paintings load.
+Open `http://localhost:8000` for the desktop gallery in a browser with WebGL enabled. Click **Click to enter** after the paintings load. Use the hosted link above for headset mode.
 
 | Control | Action |
 | --- | --- |
